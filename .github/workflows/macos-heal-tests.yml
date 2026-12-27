@@ -1,0 +1,32 @@
+# Fork only: runs the timestamp heal tests on a Mac, because WhoopStore needs Apple frameworks and SQLite.
+# Lives on its own branch so it stays out of the fix. Push to this branch, or re-run the job, to test again.
+name: Heal tests (macOS)
+
+on:
+  push:
+    branches: [ci/macos-heal-tests]
+
+permissions:
+  contents: read
+
+jobs:
+  heal:
+    name: TimestampHealTests (${{ matrix.os }})
+    if: github.repository == 'jmmfabre-spec/aura'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: fix/heal-keeps-imported-heart-rate
+          persist-credentials: false
+      - name: Show the commit and Swift version
+        run: |
+          git log -1 --oneline
+          swift --version
+      - name: Test
+        run: swift test --package-path Packages/WhoopStore --filter TimestampHealTests
