@@ -1,6 +1,6 @@
-# Fork only: runs the timestamp heal tests on a Mac, because WhoopStore needs Apple frameworks and SQLite.
-# Lives on its own branch so it stays out of the fix. Push to this branch, or re-run the job, to test again.
-name: Heal tests (macOS)
+# Fork only: runs the tests that Windows cannot, because they need Apple frameworks or Xcode.
+# Lives on its own branch so it stays out of the fixes. Push to this branch, or re-run the job, to test again.
+name: Mac tests
 
 on:
   push:
@@ -10,13 +10,22 @@ permissions:
   contents: read
 
 jobs:
+  # Tells "no job starts on this account" apart from "no Mac is available".
+  probe:
+    name: Linux probe
+    if: github.repository == 'jmmfabre-spec/aura'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: echo "A hosted runner started."
+
   heal:
     name: TimestampHealTests (${{ matrix.os }})
     if: github.repository == 'jmmfabre-spec/aura'
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26, macos-15, macos-15-intel]
+        os: [xcode-27, macos-26-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -30,3 +39,35 @@ jobs:
           swift --version
       - name: Test
         run: swift test --package-path Packages/WhoopStore --filter TimestampHealTests
+
+  # Same steps as the app job in pull-request.yml, for the OpenAI tests.
+  openai:
+    name: OpenAIResponsesTests (xcode-27)
+    if: github.repository == 'jmmfabre-spec/aura'
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      XCODEGEN_SHA256: 090ec29491aad50aec10631bf6e62253fed733c50f3aab0f5ffc86bc170bdbef
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: fix/openai-reasoning-include
+          persist-credentials: false
+      - name: Get XcodeGen 2.45.4
+        run: |
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/xcodegen.zip" \
+            https://github.com/yonaskolb/XcodeGen/releases/download/2.45.4/xcodegen.zip
+          echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 --check
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: Make the Xcode project
+        run: |
+          git log -1 --oneline
+          Tools/setup.sh
+      - name: Build Aura and run the OpenAI tests
+        run: |
+          xcodebuild test -project Strand.xcodeproj -scheme NOOPiOS \
+            -destination 'platform=iOS Simulator,name=iPhone 17,OS=27.2' \
+            -derivedDataPath "$RUNNER_TEMP/build" CODE_SIGNING_ALLOWED=NO \
+            -only-testing:NOOPiOSTests/OpenAIResponsesTests
