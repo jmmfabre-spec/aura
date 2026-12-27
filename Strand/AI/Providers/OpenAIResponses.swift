@@ -19,6 +19,9 @@ import Foundation
 ///   With nothing stored, every output item of a tool round (reasoning items with their
 ///   `encrypted_content`, function calls, text) is sent back verbatim before the
 ///   `function_call_output` items. The docs require the reasoning items back with the tool outputs.
+///   A reasoning item carries `encrypted_content` only when the request's `include` asks for
+///   `reasoning.encrypted_content`; without it, the echoed item is a bare id of a response that was never
+///   stored, and the second round of every tool turn fails with a 400.
 /// - A stream ends with `response.completed` or `response.incomplete`, not `[DONE]`.
 ///   `response.failed` and `error` arrive inside an HTTP 200.
 extension OpenAIClient: ToolCallingClient, StreamingToolClient {
@@ -103,6 +106,8 @@ extension OpenAIClient: ToolCallingClient, StreamingToolClient {
         // Older models take temperature 0.6; reasoning models 400 on it. Dropped at most once per
         // conversation, like the chat loop's modern-params retry.
         var temperature = true
+        // Asked for on every round; dropped at most once per conversation if a model refuses it.
+        var encryptedReasoning = true
         return try await CoachToolLoop.run(
             wire: messages.map { ["role": $0.role.rawValue, "content": $0.content] },
             streaming: streaming, runTool: runTool, onDelta: onDelta,
@@ -113,7 +118,7 @@ extension OpenAIClient: ToolCallingClient, StreamingToolClient {
                 let result = try await roundWithRetry(
                     key: key, model: model, systemPrompt: systemPrompt, input: input, tools: tools,
                     closing: closing != nil, maxTokens: maxTokens, temperature: &temperature,
-                    session: session, onDelta: onText)
+                    encryptedReasoning: &encryptedReasoning, session: session, onDelta: onText)
                 if streaming, let usage = result.usage { await CoachUsageLog.recordFromProvider(usage) }
                 return result.round
             },
@@ -124,24 +129,28 @@ extension OpenAIClient: ToolCallingClient, StreamingToolClient {
 
     private func roundWithRetry(
         key: String, model: String, systemPrompt: String, input: [[String: Any]], tools: [CoachTool],
-        closing: Bool, maxTokens: Int, temperature: inout Bool, session: URLSession,
-        onDelta: (String) async -> Void
+        closing: Bool, maxTokens: Int, temperature: inout Bool, encryptedReasoning: inout Bool,
+        session: URLSession, onDelta: (String) async -> Void
     ) async throws -> ResponsesRound {
-        do {
-            return try await streamRound(
-                key: key, session: session, onDelta: onDelta,
-                body: Self.responsesBody(model: model, systemPrompt: systemPrompt, input: input,
-                                         tools: tools, closing: closing, maxTokens: maxTokens,
-                                         temperature: temperature))
-        } catch let AICoachError.server(code, detail)
-                    where code == 400 && temperature && detail.lowercased().contains("temperature") {
-            // A 400 comes before any token, so nothing has reached the UI yet.
-            temperature = false
-            return try await streamRound(
-                key: key, session: session, onDelta: onDelta,
-                body: Self.responsesBody(model: model, systemPrompt: systemPrompt, input: input,
-                                         tools: tools, closing: closing, maxTokens: maxTokens,
-                                         temperature: false))
+        // Each optional parameter is dropped at most once, so this runs at most three times.
+        while true {
+            do {
+                return try await streamRound(
+                    key: key, session: session, onDelta: onDelta,
+                    body: Self.responsesBody(model: model, systemPrompt: systemPrompt, input: input,
+                                             tools: tools, closing: closing, maxTokens: maxTokens,
+                                             temperature: temperature, encryptedReasoning: encryptedReasoning))
+            } catch let AICoachError.server(code, detail) where code == 400 {
+                // A 400 comes before any token, so nothing has reached the UI yet.
+                let said = detail.lowercased()
+                if temperature && said.contains("temperature") {
+                    temperature = false
+                } else if encryptedReasoning && (said.contains("encrypted") || said.contains("include")) {
+                    encryptedReasoning = false
+                } else {
+                    throw AICoachError.server(code, detail)
+                }
+            }
         }
     }
 
@@ -188,7 +197,8 @@ extension OpenAIClient: ToolCallingClient, StreamingToolClient {
 
     static func responsesBody(model: String, systemPrompt: String, input: [[String: Any]],
                               tools: [CoachTool], closing: Bool,
-                              maxTokens: Int = CoachOutputBudget.maxTokens, temperature: Bool) -> [String: Any] {
+                              maxTokens: Int = CoachOutputBudget.maxTokens, temperature: Bool,
+                              encryptedReasoning: Bool = true) -> [String: Any] {
         var body: [String: Any] = [
             "model": model,
             "instructions": systemPrompt,
@@ -198,6 +208,8 @@ extension OpenAIClient: ToolCallingClient, StreamingToolClient {
             "max_output_tokens": maxTokens,
         ]
         if temperature { body["temperature"] = 0.6 }
+        // With `store: false`, a reasoning item can be sent back only with its encrypted content.
+        if encryptedReasoning { body["include"] = ["reasoning.encrypted_content"] }
         if !tools.isEmpty {
             body["tools"] = tools.map { tool -> [String: Any] in
                 ["type": "function", "name": tool.rawValue, "description": tool.description,

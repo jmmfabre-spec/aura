@@ -99,6 +99,8 @@ final class OpenAIResponsesTests: XCTestCase {
         let sent = json(String(decoding: try JSONSerialization.data(withJSONObject: body), as: UTF8.self))
 
         XCTAssertEqual(sent["store"] as? Bool, false, "health data: never stored at OpenAI")
+        XCTAssertEqual(sent["include"] as? [String], ["reasoning.encrypted_content"],
+                       "with nothing stored, a reasoning item can only go back with its encrypted content")
         XCTAssertEqual(sent["stream"] as? Bool, true)
         XCTAssertEqual(sent["instructions"] as? String, "You are Svea.")
         XCTAssertEqual(sent["max_output_tokens"] as? Int, CoachOutputBudget.maxTokens)
@@ -130,6 +132,15 @@ final class OpenAIResponsesTests: XCTestCase {
         let noTools = OpenAIClient.responsesBody(model: "m", systemPrompt: "s", input: [], tools: [],
                                                  closing: true, temperature: true)
         XCTAssertNil(noTools["tools"]); XCTAssertNil(noTools["tool_choice"])
+    }
+
+    func testEncryptedReasoningCanBeLeftOutForAModelThatRefusesIt() {
+        let asked = OpenAIClient.responsesBody(model: "m", systemPrompt: "s", input: [], tools: [.readiness],
+                                               closing: false, temperature: true)
+        XCTAssertEqual(asked["include"] as? [String], ["reasoning.encrypted_content"])
+        let dropped = OpenAIClient.responsesBody(model: "m", systemPrompt: "s", input: [], tools: [.readiness],
+                                                 closing: false, temperature: true, encryptedReasoning: false)
+        XCTAssertNil(dropped["include"])
     }
 
     // MARK: - Who uses which endpoint
