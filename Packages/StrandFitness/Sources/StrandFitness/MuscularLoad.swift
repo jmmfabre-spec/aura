@@ -40,25 +40,25 @@ public enum MuscularLoad {
     public static func score(_ sets: [FitnessStrengthSet]) -> [ScoredSet] {
         var bestE1RM: [String: Double] = [:], bestReps: [String: Int] = [:], bestTime: [String: Double] = [:]
         return sets.sorted { $0.date < $1.date }.map { s in
-            let rir: Double
-            if let reported = s.reportedRepsInReserve {
-                rir = max(0, reported)
-            } else if let w = s.weightKg, w > 0, let reps = s.reps, reps > 0 {
+            // Every set updates the best, a rated one too: later sets without a rating are judged against it.
+            let estimated: Double
+            if let w = s.weightKg, w > 0, let reps = s.reps, reps > 0 {
                 let e1 = w * (1 + Double(reps) / 30)
                 let best = max(bestE1RM[s.exerciseId] ?? 0, e1)
                 bestE1RM[s.exerciseId] = best
-                rir = max(0, 30 * (best / w - 1) - Double(reps))
+                estimated = max(0, 30 * (best / w - 1) - Double(reps))
             } else if let reps = s.reps, reps > 0 {
                 let best = max(bestReps[s.exerciseId] ?? 0, reps)
                 bestReps[s.exerciseId] = best
-                rir = Double(best - reps)
+                estimated = Double(best - reps)
             } else if let t = s.durationS, t > 0 {
                 let best = max(bestTime[s.exerciseId] ?? 0, t)
                 bestTime[s.exerciseId] = best
-                rir = (best - t) / best * 10
+                estimated = (best - t) / best * 10
             } else {
-                rir = 10
+                estimated = 10
             }
+            let rir = s.reportedRepsInReserve.map { max(0, $0) } ?? estimated
             let st = stimulus(repsInReserve: rir)
             var muscles: [String: Double] = [:]
             if let p = s.primaryMuscleId { muscles[p, default: 0] += st * pointsPerSet }

@@ -88,6 +88,23 @@ final class StrandFitnessTests: XCTestCase {
         XCTAssertEqual(MuscularLoad.score([s])[0].stimulus, 1)
     }
 
+    /// Effort is optional per set, so a rated top set must still set the best the unrated sets after it are judged by.
+    func testASetWithReportedEffortStillCountsTowardTheBest() {
+        func score(_ top: (kg: Double?, reps: Int?, s: Double?), _ easy: (kg: Double?, reps: Int?, s: Double?),
+                   rated: Double?) -> Double {
+            let sets = [(top, rated, 0.0), (easy, nil, 300.0)].map { v, rir, at in
+                FitnessStrengthSet(date: t0.addingTimeInterval(at), exerciseId: "x", primaryMuscleId: "chest",
+                                   weightKg: v.kg, reps: v.reps, durationS: v.s, reportedRepsInReserve: rir)
+            }
+            return MuscularLoad.score(sets)[1].stimulus
+        }
+        XCTAssertEqual(score((100, 5, nil), (50, 5, nil), rated: 1), 0.3, accuracy: 1e-9, "weighted")
+        XCTAssertEqual(score((nil, 20, nil), (nil, 5, nil), rated: 1), 0.3, accuracy: 1e-9, "bodyweight")
+        XCTAssertEqual(score((nil, nil, 100), (nil, nil, 20), rated: 1), 0.5, accuracy: 1e-9, "timed")
+        XCTAssertEqual(score((100, 5, nil), (50, 5, nil), rated: 1), score((100, 5, nil), (50, 5, nil), rated: nil),
+                       "rating the top set does not change how the next set reads")
+    }
+
     // MARK: Freshness
 
     func testFreshnessRecoversWithEachMusclesHalfLife() {
