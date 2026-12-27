@@ -131,6 +131,28 @@ final class TimestampHealTests: XCTestCase {
         XCTAssertEqual(importedSleeps.count, 1, "imported sleep session preserved")
     }
 
+    /// An export import (a Fitbit or Google Health export, Mi Fitness) keeps years of heart rate under the
+    /// brand's own id. The far-past floor is for strap rows, so those years must survive a heal, while a
+    /// future-dated imported row and a strap's own far-past garbage are still purged.
+    func testImportedRawHeartRateBelowFloorSurvives() async throws {
+        let store = try await WhoopStore.inMemory()
+        let oldImport = 1_500_000_000        // 2017-07, below MIN_PLAUSIBLE_UNIX
+        let future = now + 30 * 86_400
+        _ = try await store.insert(Streams(hr: [hr(oldImport, 61), hr(oldImport + 60, 63),
+                                                hr(now - 3600, 58), hr(future, 99)]),
+                                   deviceId: "fitbit-import")
+        _ = try await store.insert(Streams(hr: [hr(oldImport, 99), hr(now - 3600, 55)]), deviceId: "my-whoop")
+
+        let result = try await store.healImplausibleTimestamps(now: now, todayLocalDayKey: todayKey,
+                                                               importedDeviceIds: ["fitbit-import"])
+        XCTAssertEqual(result.rawRowsDeleted, 2, "the imported future row and the strap's far-past row")
+
+        let imported = try await store.hrSamples(deviceId: "fitbit-import", from: 0, to: Int.max, limit: 1000)
+        XCTAssertEqual(imported.map(\.ts).sorted(), [oldImport, oldImport + 60, now - 3600])
+        let strap = try await store.hrSamples(deviceId: "my-whoop", from: 0, to: Int.max, limit: 1000)
+        XCTAssertEqual(strap.map(\.ts), [now - 3600])
+    }
+
     func testTodayItselfIsKept() async throws {
         // The future-day filter is strict `> todayKey`, so TODAY's own row (== todayKey) survives.
         let store = try await WhoopStore.inMemory()

@@ -1067,7 +1067,9 @@ final class IntelligenceEngine {
         guard let store = await repo.storeHandle() else { return }   // no store yet → retry next launch
         let result: WhoopStore.TimestampHealResult
         do {
-            result = try await store.healImplausibleTimestamps()
+            // Imported sources keep their years of history: the far-past floor is for strap rows only.
+            result = try await store.healImplausibleTimestamps(
+                importedDeviceIds: Set(Repository.wearableImportSources))
         } catch {
             NSLog("IntelligenceEngine: timestamp heal (#547) FAILED , \(error); will retry next launch")
             return   // leave the flag unset so a transient failure retries

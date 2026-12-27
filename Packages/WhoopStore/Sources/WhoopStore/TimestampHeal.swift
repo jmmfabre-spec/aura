@@ -40,13 +40,29 @@ extension WhoopStore {
     /// `now` and `todayLocalDayKey` are injected (default to the live wall clock / today's yyyy-MM-dd in
     /// the local zone) so the heal is deterministically unit-testable. Bounds come straight from
     /// WhoopProtocol so Swift and the Android Room cleanup reject the identical set.
+    ///
+    /// `importedDeviceIds` are the sources whose raw rows come from a file or another app (a Fitbit or
+    /// Google Health export, Mi Fitness, Apple Health's Fitbit heart rate), not from a strap. Their history
+    /// legitimately goes back years, and the strap ingest gate this heal backs up never ran on them, so the
+    /// far-past floor is not applied to their raw rows; the future bound still is. The same rule step (b)
+    /// already applies to imported computed rows (v8.2.1).
     @discardableResult
     public func healImplausibleTimestamps(
         now: Int = Int(Date().timeIntervalSince1970),
-        todayLocalDayKey: String = WhoopStore.localDayKey(Date())
+        todayLocalDayKey: String = WhoopStore.localDayKey(Date()),
+        importedDeviceIds: Set<String> = []
     ) async throws -> TimestampHealResult {
         let lo = MIN_PLAUSIBLE_UNIX
         let hi = now + FUTURE_MARGIN
+        // `ts < lo` only for strap rows; `ts > hi` for every row.
+        let exempt = importedDeviceIds.sorted()
+        let tooOld = exempt.isEmpty
+            ? "ts < ?"
+            : "(ts < ? AND deviceId NOT IN (\(Array(repeating: "?", count: exempt.count).joined(separator: ", "))))"
+        let implausible = "\(tooOld) OR ts > ?"
+        var implausibleArgs: StatementArguments = [lo]
+        implausibleArgs += StatementArguments(exempt)
+        implausibleArgs += [hi]
         return try syncWrite { db in
             // (a) Raw, ts-keyed streams. Every one of these is fed by the historical type-47 / EVENT /
             // REALTIME paths the #547 gate now guards, so the same out-of-bounds predicate cleans them.
@@ -69,13 +85,13 @@ extension WhoopStore {
                 // rows, but the number of distinct (device, UTC-day) pairs stays small.
                 for row in try Row.fetchAll(db, sql: """
                     SELECT deviceId, CAST(ts / 86400 AS INTEGER) AS utcDay
-                    FROM \(table) WHERE ts < ? OR ts > ?
+                    FROM \(table) WHERE \(implausible)
                     GROUP BY deviceId, CAST(ts / 86400 AS INTEGER)
-                    """, arguments: [lo, hi]) {
+                    """, arguments: implausibleArgs) {
                     affectedBuckets[row["deviceId"], default: []].insert(row["utcDay"])
                 }
-                try db.execute(sql: "DELETE FROM \(table) WHERE ts < ? OR ts > ?",
-                               arguments: [lo, hi])
+                try db.execute(sql: "DELETE FROM \(table) WHERE \(implausible)",
+                               arguments: implausibleArgs)
                 rawDeleted += db.changesCount
             }
 
