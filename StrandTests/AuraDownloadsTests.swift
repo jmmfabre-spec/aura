@@ -37,20 +37,30 @@ final class AuraDownloadsTests: XCTestCase {
 
     func testPinsArePublicReleaseAssetsWithAFullHash() {
         for pack in AuraPack.allCases {
-            XCTAssertTrue(pack.url.absoluteString.hasPrefix("https://github.com/gdorgian/aura/releases/download/"), pack.rawValue)
+            // The 3D pack is a release asset of the fork that added it; the others are upstream's.
+            let owner = pack == .exercise3D ? "jmmfabre-spec" : "gdorgian"
+            XCTAssertTrue(pack.url.absoluteString.hasPrefix("https://github.com/\(owner)/aura/releases/download/"), pack.rawValue)
             XCTAssertEqual(pack.sha256.count, 64, pack.rawValue)
             XCTAssertTrue(pack.sha256.allSatisfy(\.isHexDigit), pack.rawValue)
-            XCTAssertGreaterThan(pack.bytes, 100_000_000, pack.rawValue)
+            XCTAssertGreaterThan(pack.bytes, 50_000_000, pack.rawValue)
         }
     }
 
     func testPhonesWithTheFirstPacksKeepThem() {
-        for pack in AuraPack.allCases {
+        for pack in AuraPack.allCases where pack.isEncrypted {
             let first = AuraPack.firstStamps[pack]
             XCTAssertNotNil(first, pack.rawValue)
             XCTAssertNotEqual(first, pack.sha256, pack.rawValue)
             XCTAssertEqual(pack.stamps, [pack.sha256, first!], pack.rawValue)
         }
+    }
+
+    func testThe3DPackIsAPlainZipWithOnlyItsOwnStamp() {
+        XCTAssertFalse(AuraPack.exercise3D.isEncrypted)
+        XCTAssertTrue(AuraPack.exerciseVideos.isEncrypted)
+        XCTAssertTrue(AuraPack.logReader.isEncrypted)
+        XCTAssertNil(AuraPack.firstStamps[.exercise3D])
+        XCTAssertEqual(AuraPack.exercise3D.stamps, [AuraPack.exercise3D.sha256])
     }
 
     func testPublicNamesSayNothing() {

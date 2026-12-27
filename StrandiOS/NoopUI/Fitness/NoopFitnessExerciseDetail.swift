@@ -70,6 +70,8 @@ struct NoopFitnessExerciseDetail: View {
         if choice.definition.flatMap(ExerciseBundledMedia.still) != nil {
             NoopExerciseMedia(choice: choice)
         }
+        // The moving 3D model, where the optional 3D download has this movement (iOS 18 and later).
+        NoopExercise3DCard(exercise: choice.definition)
         Button { youTube = true } label: {
             HStack(spacing: 14) {
                 Image("YouTubeLogo").resizable().scaledToFit().frame(width: 32)

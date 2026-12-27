@@ -92,6 +92,10 @@ packages:
   # The encrypted download packs' format (AES-GCM in chunks); the key is never in the repo.
   AuraPackCrypto:
     path: Packages/AuraPackCrypto
+  # The 3D exercise player from talktofit-3d-exercises (MIT; notices: Packages/ExercisePlayer/NOTICE.md). Its
+  # animations come in the optional 3D exercises download, not in the app.
+  ExercisePlayer:
+    path: Packages/ExercisePlayer
   # Compresses the full-database `.noopbak` backup (single-entry deflate ZIP) in DataBackup.swift.
   # Already resolved transitively via StrandImport; linked directly so the app target can
   # `import ZIPFoundation`. Same exact version as StrandImport's, so SPM resolves one copy.
@@ -450,6 +454,7 @@ targets:
       - package: ScaleProtocol
       - package: AuraPackCrypto
       - package: Biscuit
+      - package: ExercisePlayer
       - framework: Vendor/Nomic/llama.xcframework
         embed: true
       - target: NOOPiOSWidgets

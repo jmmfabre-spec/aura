@@ -21,9 +21,13 @@ import ZIPFoundation
 // Both packs are encrypted (`AuraPackCipher`) under plain names: the public files are noise without the key,
 // which only Aura's release build carries (`AuraPackKey`, written at build time from the gitignored
 // Config/secrets.pack-key). Each is opened on the phone once, after its hash matched.
+//
+// The 3D exercises pack is the exception: animations, bodies and equipment from talktofit-3d-exercises v2.0.1 and
+// gym3d, both MIT, with their licences inside the zip. Open data needs no key, so it is a plain zip, and it is a
+// release asset of the fork that added it (jmmfabre-spec/aura) until it has a home upstream.
 
 enum AuraPack: String, CaseIterable, Identifiable, Sendable {
-    case exerciseVideos, logReader
+    case exerciseVideos, logReader, exercise3D
 
     var id: String { rawValue }
 
@@ -33,6 +37,8 @@ enum AuraPack: String, CaseIterable, Identifiable, Sendable {
             URL(string: "https://github.com/gdorgian/aura/releases/download/data-2/aura-data-a.bin")!
         case .logReader:
             URL(string: "https://github.com/gdorgian/aura/releases/download/data-2/aura-data-b.bin")!
+        case .exercise3D:
+            URL(string: "https://github.com/jmmfabre-spec/aura/releases/download/data-3d-1/aura-data-c.bin")!
         }
     }
 
@@ -40,6 +46,7 @@ enum AuraPack: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .exerciseVideos: "4f1024e67d2b42aaef3e9888c360876d79f0a1c6babb029e7c1f0d94d1cd518a"
         case .logReader: "5f894119cbd65b22e24fb33042c3b01c02d72b63034bb38e57a89cce0f77eeca"
+        case .exercise3D: "48661e5e78445b85af7ef34b58fa0dc42b529349e129d921dd3ea5d0050437d6"
         }
     }
 
@@ -47,6 +54,7 @@ enum AuraPack: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .exerciseVideos: 435_862_687
         case .logReader: 253_134_921
+        case .exercise3D: 91_957_377
         }
     }
 
@@ -54,6 +62,7 @@ enum AuraPack: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .exerciseVideos: String(localized: "Exercise videos")
         case .logReader: String(localized: "Log reader")
+        case .exercise3D: String(localized: "3D exercises")
         }
     }
 
@@ -61,6 +70,7 @@ enum AuraPack: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .exerciseVideos: String(localized: "a video for every exercise in the guide")
         case .logReader: String(localized: "reads what you type in Add, on this phone")
+        case .exercise3D: String(localized: "a 3D model of the movement in the guide")
         }
     }
 
@@ -68,12 +78,16 @@ enum AuraPack: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .exerciseVideos: "play.rectangle.fill"
         case .logReader: "text.viewfinder"
+        case .exercise3D: "figure.strengthtraining.traditional"
         }
     }
 
     /// Stamps that also mean installed: the first packs (plain files, to 12.2.5) put the same files in place,
-    /// so phones that have them keep them.
-    var stamps: Set<String> { [sha256, Self.firstStamps[self]!] }
+    /// so phones that have them keep them. A pack added later has only its own.
+    var stamps: Set<String> { Set([sha256] + [Self.firstStamps[self]].compactMap { $0 }) }
+
+    /// Opened with the packs' key before use. The 3D pack is open data in a plain zip.
+    var isEncrypted: Bool { self != .exercise3D }
 
     static let firstStamps: [AuraPack: String] = [
         .exerciseVideos: "5baf6e19012f1b5f3669f868f2830ab3d51a2d8784f27fea97e2fa194df7b3a5",
@@ -171,6 +185,7 @@ final class AuraDownloads {
 
     let videos = AuraPackDownload(pack: .exerciseVideos)
     let logReader = AuraPackDownload(pack: .logReader)
+    let exercise3D = AuraPackDownload(pack: .exercise3D)
     /// The video files on the phone, by name without `.mp4`, read once when the pack is ready.
     private(set) var hqNames: Set<String> = []
     private(set) var clipNames: Set<String> = []
@@ -186,6 +201,7 @@ final class AuraDownloads {
         switch pack {
         case .exerciseVideos: videos
         case .logReader: logReader
+        case .exercise3D: exercise3D
         }
     }
 
@@ -204,6 +220,12 @@ final class AuraDownloads {
     /// The log reader model's file, once it is installed and checked.
     var logReaderFile: URL? {
         logReader.phase == .ready ? AuraPack.logReader.folder.appendingPathComponent("aura-log-reader.gguf") : nil
+    }
+
+    /// The 3D pack's `data` folder (talktofit's layout: `catalog.json`, `clips`, `rigs`, `skins`, `equipment`),
+    /// once it is installed and checked.
+    var exercise3DFolder: URL? {
+        exercise3D.phase == .ready ? AuraPack.exercise3D.folder.appendingPathComponent("data", isDirectory: true) : nil
     }
 
     private func listVideos() {
@@ -331,10 +353,15 @@ final class AuraDownloads {
         // Opened first; the pack goes before the video zip is unpacked, so the peak stays at twice its size.
         let opened = root.appendingPathComponent(".open-\(pack.rawValue)")
         defer { try? fm.removeItem(at: opened) }
-        guard let key = packKey, (try? AuraPackCipher.decrypt(file, to: opened, key: key)) != nil else { throw Failure.mismatch }
-        try fm.removeItem(at: file)
+        if pack.isEncrypted {
+            guard let key = packKey, (try? AuraPackCipher.decrypt(file, to: opened, key: key)) != nil else { throw Failure.mismatch }
+            try fm.removeItem(at: file)
+        } else {
+            try? fm.removeItem(at: opened)
+            try fm.moveItem(at: file, to: opened)
+        }
         switch pack {
-        case .exerciseVideos:
+        case .exerciseVideos, .exercise3D:
             try fm.unzipItem(at: opened, to: incoming)
         case .logReader:
             try fm.moveItem(at: opened, to: incoming.appendingPathComponent("aura-log-reader.gguf"))
@@ -388,7 +415,7 @@ enum AuraDownloadRetry: Equatable {
     }
 }
 
-/// The one background session for both packs, as `NoopUpdateDownloads` does for app updates. Each task
+/// The one background session for every pack, as `NoopUpdateDownloads` does for app updates. Each task
 /// names its pack in `taskDescription`. iOS keeps the transfer going with Aura closed and relaunches Aura in
 /// the background when it ends (`handleEventsForBackgroundURLSession`, which calls `attach`); the finished
 /// file is checked and put in place inside the callback, before iOS is told the events are handled.

@@ -85,6 +85,12 @@ consulted for those facts, and none of their code is copied. The Oura file impor
 
 ## Other
 - **GRDB.swift** (`groue/GRDB.swift`) — SQLite persistence (via Swift Package Manager).
+- **talktofit-3d-exercises** (`cihataykas/talktofit-3d-exercises`, v2.0.1, commit `af19398`) — MIT, Copyright (c)
+  2026 Mustafa Cihat Aykaş. Its Swift player is in `Packages/ExercisePlayer` (licence and notes beside it); its
+  animations, bodies and equipment come only in the optional 3D exercises download, which carries the licence
+  inside it. The TalktoFit name and logo are not covered by the licence and are not used.
+- **gym3d** (`devteamdrew/gym3d`) — MIT, Copyright (c) 2026 devteamdrew. The gym machines, benches and cable
+  towers in the 3D exercises download (`equipment/gym-*`), with its licence text beside them.
 
 NOOP contains no WHOOP proprietary code, binaries, firmware, logos, or assets, and
 performs no DRM circumvention. It operates only with the user's own device and data.

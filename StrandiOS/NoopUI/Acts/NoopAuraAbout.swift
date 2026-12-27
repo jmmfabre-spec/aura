@@ -618,6 +618,7 @@ struct NoopThanksSheet: View {
     static let dataSources: [String] = [
         String(localized: "Exercises: ExerciseDB via hasaneyldrm/exercises-dataset (MIT licence) and openGym."),
         String(localized: "Exercise stills and animations © Aliaksandr Makatserchyk / Gym visual."),
+        String(localized: "3D exercises: talktofit-3d-exercises by Mustafa Cihat Aykaş, with gym machines from gym3d by devteamdrew (both MIT licence)."),
         String(localized: "Everyday foods: USDA FoodData Central."),
         String(localized: "European foods: BLS 4.0, Max Rubner-Institut (CC BY 4.0)."),
         String(localized: "Greek dishes: USDA FNDDS, UK CoFID and ANSES-CIQUAL."),
