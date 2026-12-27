@@ -3,7 +3,7 @@ import StrandAnalytics
 import WhoopProtocol
 import WhoopStore
 
-/// The steps page's By hour card (`HourlySteps`), read from what the store already keeps: Apple Health's hours
+/// The steps sheet's 1D chart (`HourlySteps`, `NoopStepsDayChart`), read from what the store already keeps: Apple Health's hours
 /// (`appleStepHour`), the strap's step readings (`stepSample`) and, for the WHOOP 4.0's estimate, its motion
 /// (`gravitySample`). Nothing new is stored, so every day those were kept for has its hours, older days included.
 extension Repository {

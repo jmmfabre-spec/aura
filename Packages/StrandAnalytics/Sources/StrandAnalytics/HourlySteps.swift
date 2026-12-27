@@ -1,7 +1,7 @@
 import Foundation
 import WhoopProtocol
 
-/// A day's steps hour by hour, for the steps page's By hour card.
+/// A day's steps hour by hour, for the steps sheet's 1D period.
 ///
 /// The day keeps the total the page shows; the hours only share it out. Apple Health's hours (`appleStepHour`) are
 /// counts of their own, so an hour the phone filled in for the strap keeps its count as it is. The strap's ticks and

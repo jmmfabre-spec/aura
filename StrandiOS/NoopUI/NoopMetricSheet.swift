@@ -383,14 +383,14 @@ extension NoopMetric {
     }
 }
 
-/// The period the chart shows.
+/// The period the chart shows. 1D is the steps sheet's alone: the day hour by hour (`NoopStepsDayChart`).
 enum NoopMetricRange: String, CaseIterable, Identifiable {
-    case month = "30D", quarter = "3M", half = "6M", year = "1Y", twoYears = "2Y", fiveYears = "5Y", all = "All"
+    case day = "1D", month = "30D", quarter = "3M", half = "6M", year = "1Y", twoYears = "2Y", fiveYears = "5Y", all = "All"
     var id: String { rawValue }
     /// For All, a span long enough to hold any history; the sheet draws it from the first reading.
     var days: Int {
         switch self {
-        case .month: 30; case .quarter: 91; case .half: 182; case .year: 365
+        case .day: 1; case .month: 30; case .quarter: 91; case .half: 182; case .year: 365
         case .twoYears: 730; case .fiveYears: 1826; case .all: 36_500
         }
     }
@@ -454,8 +454,10 @@ struct NoopMetricSheet: View {
     @State private var openNight: NoopNightLabel?
 
     private var isDebt: Bool { metric.series?.key == "sleep_debt_min" }
-    /// Counted steps or the WHOOP 4.0's estimate: the sheets with a By hour card.
+    /// Counted steps or the WHOOP 4.0's estimate: the sheets whose period bar starts with 1D, the day by the hour.
     private var isSteps: Bool { metric.series?.key == "steps" || metric.series?.key == "steps_est" }
+    /// The periods the bar offers: the measure's own, with 1D in front for steps (27 Dec 2026).
+    private var ranges: [NoopMetricRange] { isSteps ? [.day] + metric.ranges : metric.ranges }
     /// A blood marker from the Biomarkers page: judged by its lab's range, not by a 30-day normal.
     private var isLab: Bool { metric.id.hasPrefix("lab.") }
 
@@ -525,15 +527,6 @@ struct NoopMetricSheet: View {
                 // The period stays to hand while the cards below are read (27 Oct 2026).
                 Section {
                     Group {
-                        // The day in focus, hour by hour (27 Dec 2026): a total alone hides when the steps came.
-                        if isSteps {
-                            NoopMetricFocusReader(picked: $picked, shown: shown) { focus, _ in
-                                if let focus, focus.value >= 1 {
-                                    NoopStepsByHourCard(day: focus.date, total: Int(focus.value.rounded()),
-                                                        estimate: metric.series?.key == "steps_est", tint: metric.hue)
-                                }
-                            }
-                        }
                         if !metric.zones.isEmpty {
                             NoopMetricFocusReader(picked: $picked, shown: shown) { focus, _ in zonesCard(focus) }
                         }
@@ -550,7 +543,7 @@ struct NoopMetricSheet: View {
                     }
                     .noopSheetEntrance(4)
                 } header: {
-                    NoopMetricRangeBar(range: $range, offset: $offset, canGoBack: canGoBack, options: metric.ranges,
+                    NoopMetricRangeBar(range: $range, offset: $offset, canGoBack: canGoBack, options: ranges,
                                        anchored: anchor != nil, calendar: { choosingDay = true })
                         .padding(.vertical, NoopSpace.xs)
                         // Pinned at the top it stands beside the closed Duo's status items; below them it runs full width.
@@ -723,7 +716,17 @@ struct NoopMetricSheet: View {
     }
 
     /// The chart sits on the sheet itself, full width and tall: the readings are the point of the sheet.
-    private var chartCard: some View {
+    @ViewBuilder private var chartCard: some View {
+        if isSteps && range == .day {
+            // 1D: the day in the period bar, hour by hour, sharing out the figure the hero shows.
+            NoopStepsDayChart(day: window.lowerBound, total: Int((shown.last?.value ?? 0).rounded()),
+                              estimate: metric.series?.key == "steps_est", tint: metric.hue)
+        } else {
+            dailyChart
+        }
+    }
+
+    private var dailyChart: some View {
         let points = shown
         return NoopMetricChart(points: points, window: chartWindow, metric: metric, normal: normal, band: band, picked: $picked,
                                noDaytimeYet: metric.id == NoopMetric.hrvDaytime.id && all.isEmpty,
@@ -1373,13 +1376,16 @@ struct NoopMetricSheet: View {
     /// Open on the shortest period that holds the latest reading, so the sheet never starts on an empty chart.
     private func openOnLatest() {
         guard let latest = all.last?.date else { return }
+        // A day picked on 1D stays in view when the readings refresh under it.
+        if range == .day && ranges.contains(.day) { return }
         let age = Calendar.current.dateComponents([.day], from: latest, to: Date()).day ?? 0
         offset = 0
         // A lab marker opens on the shortest period that holds every result, so the whole story shows.
         let oldest = metric.ranges == NoopMetricRange.lab
             ? Calendar.current.dateComponents([.day], from: all.first?.date ?? latest, to: Date()).day ?? age
             : age
-        range = metric.ranges.first { $0.days > oldest } ?? metric.ranges.last ?? .year
+        // 1D is picked, never opened on: the sheet starts on a period of days.
+        range = metric.ranges.first { $0 != .day && $0.days > oldest } ?? metric.ranges.last ?? .year
     }
 
     static let dayFormatter: DateFormatter = {
@@ -1760,6 +1766,8 @@ struct NoopMetricDayPicker: View {
     private var span: String {
         let start = Calendar.current.date(byAdding: .day, value: -(range.days - 1), to: day) ?? day
         let f = Date.FormatStyle().day().month(.abbreviated)
+        // 1D is the one day itself.
+        if range == .day { return day.formatted(f.year()) }
         return String(localized: "Last \(range.rawValue): \(start.formatted(f)) – \(day.formatted(f.year()))")
     }
 

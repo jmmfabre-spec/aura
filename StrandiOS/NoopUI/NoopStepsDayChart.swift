@@ -2,11 +2,12 @@ import SwiftUI
 import Charts
 import StrandAnalytics
 
-/// The steps page's By hour card: the day in focus on the chart, hour by hour (`HourlySteps`). The bars add up to
-/// the figure above them, the busiest hour is drawn in full, and an hour the iPhone filled in for the strap is drawn
-/// lighter. Under the bars: the busiest hour, the active hours and when the day reached half its steps.
-struct NoopStepsByHourCard: View {
-    /// The day in focus on the chart, and its figure.
+/// The steps sheet's chart on its 1D period: the day, hour by hour (`HourlySteps`), in the place of the daily chart.
+/// The bars add up to the figure above them, the busiest hour is drawn in full, and an hour the iPhone filled in for
+/// the strap is drawn lighter. Under the bars: the busiest hour, the active hours and when the day reached half its
+/// steps.
+struct NoopStepsDayChart: View {
+    /// The day the 1D period shows, and its figure (0 when it has none).
     let day: Date
     let total: Int
     /// The WHOOP 4.0's estimate chip, whose hours follow the strap's motion.
@@ -17,39 +18,39 @@ struct NoopStepsByHourCard: View {
     /// The day whose hours have been read, so "no record" is never said while they load.
     @State private var loaded: String?
 
+    /// The daily chart's height on the sheet, so the page keeps its shape when the period changes.
+    static let height: CGFloat = 320
+
     private var key: String { "\(Repository.localDayKey(day))|\(total)|\(estimate)|\(repo.refreshSeq)" }
 
     var body: some View {
-        NoopMetricCard(title: String(localized: "By hour"), subtitle: loaded == key ? hours.map(Self.origin) : nil,
-                       flat: true, eyebrow: true) {
+        VStack(alignment: .leading, spacing: NoopSpace.m) {
             if let hours, loaded == key {
-                VStack(alignment: .leading, spacing: NoopSpace.m) {
-                    chart(hours)
-                    figures(hours)
-                    if hours.hasPhoneHours {
-                        Text("Lighter bars are your iPhone's count, in hours your strap recorded nothing.")
-                            .font(NoopHTMLFont.sans(NoopType.caption)).foregroundStyle(NoopHTMLColor.copy)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
+                chart(hours)
+                figures(hours)
+                Text(Self.origin(hours) + (hours.hasPhoneHours
+                    ? " " + String(localized: "Lighter bars are your iPhone's count, in hours your strap recorded nothing.")
+                    : ""))
+                    .font(NoopHTMLFont.sans(NoopType.caption)).foregroundStyle(NoopHTMLColor.copy)
+                    .fixedSize(horizontal: false, vertical: true)
             } else if loaded == key {
-                Text("No hour-by-hour record for this day.")
+                Text(total > 0 ? String(localized: "No hour-by-hour record for this day.")
+                               : String(localized: "No readings in this period"))
                     .font(NoopHTMLFont.sans(NoopType.footnote)).foregroundStyle(NoopHTMLColor.inkSoft)
+                    .frame(maxWidth: .infinity, minHeight: Self.height)
             } else {
-                // The card keeps its height while the hours load, so the cards below do not jump.
-                Color.clear.frame(height: Self.chartHeight)
+                // The chart keeps its height while the hours load, so the cards below do not jump.
+                Color.clear.frame(height: Self.height)
             }
         }
         .task(id: key) {
             let key = key
-            let read = await repo.stepHours(day: day, total: total, estimate: estimate)
+            let read = total > 0 ? await repo.stepHours(day: day, total: total, estimate: estimate) : nil
             guard !Task.isCancelled else { return }
             hours = read
             loaded = key
         }
     }
-
-    private static let chartHeight: CGFloat = 150
 
     private func chart(_ hours: HourlySteps) -> some View {
         let peak = hours.peak?.start
@@ -62,7 +63,7 @@ struct NoopStepsByHourCard: View {
         }
         .chartXScale(domain: (dates.first ?? end)...end)
         .chartXAxis {
-            // The metric sheet's own axes: quiet labels, the clock every six hours.
+            // The daily chart's own axes: quiet labels, the clock every six hours.
             AxisMarks(values: .stride(by: .hour, count: 6)) { value in
                 AxisValueLabel { Text(value.as(Date.self).map(Self.clock) ?? "") }
                     .font(NoopHTMLFont.sans(NoopType.eyebrow)).foregroundStyle(NoopQuietInk())
@@ -86,7 +87,8 @@ struct NoopStepsByHourCard: View {
                            value: { String(localized: "\(Self.count(Int($0.rounded()))) steps") },
                            place: { Self.span(Int($0)) })
         }
-        .frame(height: Self.chartHeight)
+        .frame(height: Self.height - 80)
+        .padding(.top, NoopSpace.xs)
     }
 
     private func figures(_ hours: HourlySteps) -> some View {
@@ -113,7 +115,7 @@ struct NoopStepsByHourCard: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// Where the hours' shape came from, under the card's title.
+    /// Where the hours' shape came from, under the bars.
     private static func origin(_ hours: HourlySteps) -> String {
         switch hours.origin {
         case .strap: String(localized: "From your strap's step counter.")
