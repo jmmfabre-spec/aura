@@ -5,7 +5,9 @@ import Foundation
 ///     TRIMP = Σ minutes × r × k·e^(b·r)        r = heart-rate reserve fraction, clamped 0…1
 ///     k, b = 0.64, 1.92 (male) · 0.86, 1.67 (female) · their mean when sex is unknown
 ///
-/// Each heart-rate sample contributes for the time until the next one (capped like the zone count).
+/// Each heart-rate sample contributes for the time until the next one, capped at `maxGapS` or at the
+/// stream's own median interval, whichever is longer, so a dropout is not filled but a stream recorded
+/// once a minute (a Fitbit's) counts in full. The zone count caps at the median interval the same way.
 /// A session with no stream is scored at its average heart rate for its whole duration.
 public enum CardioLoad {
     public static func trimp(_ session: FitnessCardioSession, physiology: FitnessPhysiology,
@@ -20,12 +22,23 @@ public enum CardioLoad {
             return session.durationS / 60 * perMinute(avg)
         }
         let s = session.heartRate.sorted { $0.ts < $1.ts }
+        let step = medianInterval(s)
+        let cap = max(maxGapS, step)
         var total = 0.0
         for (i, x) in s.enumerated() {
-            let next = i + 1 < s.count ? s[i + 1].ts : x.ts + 1
-            total += min(max(0, next - x.ts), maxGapS) / 60 * perMinute(x.bpm)
+            let next = i + 1 < s.count ? s[i + 1].ts : x.ts + step
+            total += min(max(0, next - x.ts), cap) / 60 * perMinute(x.bpm)
         }
         return total
+    }
+
+    /// The median gap between samples, ignoring gaps of 5 minutes or more; 1 s when there is none.
+    /// The same rule as `HRZones.medianInterval`.
+    static func medianInterval(_ sorted: [FitnessHeartRateSample]) -> Double {
+        guard sorted.count >= 2 else { return 1 }
+        let gaps = zip(sorted.dropFirst(), sorted).map { $0.ts - $1.ts }.filter { $0 > 0 && $0 < 300 }.sorted()
+        guard !gaps.isEmpty else { return 1 }
+        return max(gaps[gaps.count / 2], 1)
     }
 
     static func coefficients(_ sex: FitnessPhysiology.Sex) -> (Double, Double) {

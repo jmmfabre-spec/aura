@@ -22,6 +22,33 @@ final class StrandFitnessTests: XCTestCase {
         XCTAssertEqual(CardioLoad.trimp(session(40), physiology: phys), 0)
     }
 
+    func testTrimpCountsHeartRateRecordedOnceAMinuteInFull() {
+        func session(every step: Double) -> FitnessCardioSession {
+            let samples = stride(from: 0.0, to: 3600, by: step).map {
+                FitnessHeartRateSample(ts: t0.timeIntervalSince1970 + $0, bpm: 150)
+            }
+            return FitnessCardioSession(id: "x", start: t0, durationS: 3600, kind: .running, heartRate: samples)
+        }
+        let perSecond = CardioLoad.trimp(session(every: 1), physiology: phys)
+        let perMinute = CardioLoad.trimp(session(every: 60), physiology: phys)
+        XCTAssertEqual(perMinute, perSecond, accuracy: perSecond * 0.01,
+                       "an hour at 150 bpm is the same load however often it was sampled")
+    }
+
+    func testTrimpStillLeavesADropoutOut() {
+        let start = t0.timeIntervalSince1970
+        let dense = (0..<600).map { FitnessHeartRateSample(ts: start + Double($0), bpm: 150) }
+        let afterGap = (0..<600).map { FitnessHeartRateSample(ts: start + 1800 + Double($0), bpm: 150) }
+        let withGap = FitnessCardioSession(id: "x", start: t0, durationS: 2400, kind: .running,
+                                           heartRate: dense + afterGap)
+        let twentyMinutes = FitnessCardioSession(id: "y", start: t0, durationS: 1200, kind: .running,
+                                                 heartRate: (0..<1200).map {
+                                                     FitnessHeartRateSample(ts: start + Double($0), bpm: 150) })
+        XCTAssertEqual(CardioLoad.trimp(withGap, physiology: phys),
+                       CardioLoad.trimp(twentyMinutes, physiology: phys), accuracy: 0.5,
+                       "the 20 minutes without a reading add only the 15 s cap")
+    }
+
     func testTrainingLoadStatusesTrackTheRatio() {
         XCTAssertEqual(AcuteChronicLoad.status(acute: 70, chronic: 100), .detraining)
         XCTAssertEqual(AcuteChronicLoad.status(acute: 90, chronic: 100), .maintaining)
