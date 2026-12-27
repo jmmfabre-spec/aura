@@ -454,6 +454,8 @@ struct NoopMetricSheet: View {
     @State private var openNight: NoopNightLabel?
 
     private var isDebt: Bool { metric.series?.key == "sleep_debt_min" }
+    /// Counted steps or the WHOOP 4.0's estimate: the sheets with a By hour card.
+    private var isSteps: Bool { metric.series?.key == "steps" || metric.series?.key == "steps_est" }
     /// A blood marker from the Biomarkers page: judged by its lab's range, not by a 30-day normal.
     private var isLab: Bool { metric.id.hasPrefix("lab.") }
 
@@ -523,6 +525,15 @@ struct NoopMetricSheet: View {
                 // The period stays to hand while the cards below are read (27 Oct 2026).
                 Section {
                     Group {
+                        // The day in focus, hour by hour (27 Dec 2026): a total alone hides when the steps came.
+                        if isSteps {
+                            NoopMetricFocusReader(picked: $picked, shown: shown) { focus, _ in
+                                if let focus, focus.value >= 1 {
+                                    NoopStepsByHourCard(day: focus.date, total: Int(focus.value.rounded()),
+                                                        estimate: metric.series?.key == "steps_est", tint: metric.hue)
+                                }
+                            }
+                        }
                         if !metric.zones.isEmpty {
                             NoopMetricFocusReader(picked: $picked, shown: shown) { focus, _ in zonesCard(focus) }
                         }
